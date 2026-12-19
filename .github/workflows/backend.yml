@@ -1,0 +1,52 @@
+name: Backend
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: science_user
+          POSTGRES_DB: science_db
+          POSTGRES_PASSWORD: ${{ github.run_id }}
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U science_user -d science_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://science_user:${{ github.run_id }}@localhost:5432/science_db
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - name: Install dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Generate a temporary JWT key
+        run: python -c "import secrets; print('SECRET_KEY=' + secrets.token_hex(32))" >> "$GITHUB_ENV"
+      - name: Apply migrations and seed the database
+        run: |
+          python -m alembic upgrade head
+          python -m src.seeds.seed_roles
+          python -m src.seeds.seed_universities
+          python -m src.seeds.seed_student_levels
+      - name: Run tests
+        run: python -m pytest -q
